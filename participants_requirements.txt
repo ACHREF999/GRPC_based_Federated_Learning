@@ -1,0 +1,10 @@
+huggingface-hub 
+accelerate 
+torch 
+torchvision  
+transformers 
+data  
+sets 
+peft 
+diffusers
+torchao==0.16.0
