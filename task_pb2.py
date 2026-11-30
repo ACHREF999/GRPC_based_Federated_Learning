@@ -24,39 +24,47 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\ntask.proto\x12\x04task\"t\n\x0bJoinRequest\x12\x0e\n\x06userId\x18\x01 \x01(\t\x12\x11\n\tdatasetId\x18\x02 \x01(\t\x12\x17\n\x03gpu\x18\x03 \x01(\x0e\x32\n.task.GPUs\x12\x13\n\x0bjoin_secret\x18\x04 \x01(\t\x12\x14\n\x0c\x64\x61taset_tags\x18\x05 \x03(\t\",\n\x0cJoinResponse\x12\x0e\n\x06userId\x18\x01 \x01(\t\x12\x0c\n\x04join\x18\x02 \x01(\x08\"\x98\x01\n\x0eTrainingConfig\x12\x12\n\nbatch_size\x18\x01 \x01(\x05\x12\x12\n\nnum_epochs\x18\x02 \x01(\x05\x12\n\n\x02lr\x18\x03 \x01(\x01\x12$\n\nbase_model\x18\x04 \x01(\x0e\x32\x10.task.BASE_MODEL\x12!\n\x06\x64\x65vice\x18\x05 \x01(\x0e\x32\x0c.task.DEVICEH\x00\x88\x01\x01\x42\t\n\x07_device\"q\n\nLoRAConfig\x12\x0e\n\x06lora_r\x18\x02 \x01(\x05\x12\x12\n\nlora_alpha\x18\x03 \x01(\x01\x12\x11\n\tlora_bias\x18\x04 \x01(\t\x12\x14\n\x0clora_dropout\x18\x05 \x01(\x01\x12\x16\n\x0etarget_modules\x18\x06 \x03(\t\"\xba\x01\n\x04Task\x12\x0e\n\x06taskId\x18\x01 \x01(\t\x12\x1e\n\ttask_type\x18\x02 \x01(\x0e\x32\x0b.task.TASKS\x12\x32\n\x0ftraining_config\x18\x03 \x01(\x0b\x32\x14.task.TrainingConfigH\x00\x88\x01\x01\x12*\n\x0blora_config\x18\x04 \x01(\x0b\x32\x10.task.LoRAConfigH\x01\x88\x01\x01\x42\x12\n\x10_training_configB\x0e\n\x0c_lora_config\"\x1d\n\x0bTaskRequest\x12\x0e\n\x06userId\x18\x01 \x01(\t\"8\n\x0cTaskResponse\x12\x0e\n\x06userId\x18\x01 \x01(\t\x12\x18\n\x04task\x18\x02 \x01(\x0b\x32\n.task.Task\"\x8d\x01\n\tTaskComms\x12\x0e\n\x06taskId\x18\x01 \x01(\t\x12\x0e\n\x06userId\x18\x02 \x01(\t\x12\x1c\n\x06status\x18\x03 \x01(\x0e\x32\x0c.task.STATUS\x12\x14\n\x07subject\x18\x04 \x01(\tH\x00\x88\x01\x01\x12\x14\n\x07\x63ontent\x18\x05 \x01(\tH\x01\x88\x01\x01\x42\n\n\x08_subjectB\n\n\x08_content*0\n\x04GPUs\x12\x0b\n\x07\x43UDA_T4\x10\x00\x12\r\n\tCUDA_A100\x10\x01\x12\x0c\n\x08GPU_NONE\x10\x03*6\n\x06STATUS\x12\x08\n\x04IDLE\x10\x00\x12\n\n\x06\x41\x43TIVE\x10\x01\x12\x0c\n\x08\x46INISHED\x10\x02\x12\x08\n\x04\x44OWN\x10\x03*\x1b\n\x06\x44\x45VICE\x12\x08\n\x04\x63uda\x10\x00\x12\x07\n\x03\x63pu\x10\x01*\x1c\n\nBASE_MODEL\x12\x0e\n\nBKSDM_TINY\x10\x00*B\n\x05TASKS\x12\x14\n\x10LoRA_FINETUNNING\x10\x00\x12\x14\n\x10\x46ULL_FINETUNNING\x10\x01\x12\r\n\tTASK_NONE\x10\x02\x32\xab\x01\n\x0cTasksService\x12\x34\n\x0bJoinNetwork\x12\x11.task.JoinRequest\x1a\x12.task.JoinResponse\x12\x32\n\tFetchTask\x12\x11.task.TaskRequest\x1a\x12.task.TaskResponse\x12\x31\n\tStartTask\x12\x0f.task.TaskComms\x1a\x0f.task.TaskComms(\x01\x30\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\ntask.proto\x12\x04task\"\x92\x01\n\x0bJoinRequest\x12\x0e\n\x06userId\x18\x01 \x01(\t\x12\x11\n\tdatasetId\x18\x02 \x01(\t\x12\x17\n\x03gpu\x18\x03 \x01(\x0e\x32\n.task.GPUs\x12\x13\n\x0bjoin_secret\x18\x04 \x01(\t\x12\x1c\n\x06status\x18\x05 \x01(\x0e\x32\x0c.task.STATUS\x12\x14\n\x0c\x64\x61taset_tags\x18\x06 \x03(\t\"J\n\x0cJoinResponse\x12\x0e\n\x06userId\x18\x01 \x01(\t\x12\x1c\n\x06status\x18\x02 \x01(\x0e\x32\x0c.task.STATUS\x12\x0c\n\x04join\x18\x03 \x01(\x08\"\x98\x01\n\x0eTrainingConfig\x12\x12\n\nbatch_size\x18\x01 \x01(\x05\x12\x12\n\nnum_epochs\x18\x02 \x01(\x05\x12\n\n\x02lr\x18\x03 \x01(\x01\x12$\n\nbase_model\x18\x04 \x01(\x0e\x32\x10.task.BASE_MODEL\x12!\n\x06\x64\x65vice\x18\x05 \x01(\x0e\x32\x0c.task.DEVICEH\x00\x88\x01\x01\x42\t\n\x07_device\"q\n\nLoRAConfig\x12\x0e\n\x06lora_r\x18\x02 \x01(\x05\x12\x12\n\nlora_alpha\x18\x03 \x01(\x01\x12\x11\n\tlora_bias\x18\x04 \x01(\t\x12\x14\n\x0clora_dropout\x18\x05 \x01(\x01\x12\x16\n\x0etarget_modules\x18\x06 \x03(\t\"\xca\x01\n\x04Task\x12\x0e\n\x06taskId\x18\x01 \x01(\t\x12\x0e\n\x06userId\x18\x02 \x01(\t\x12\x1e\n\ttask_type\x18\x03 \x01(\x0e\x32\x0b.task.TASKS\x12\x32\n\x0ftraining_config\x18\x04 \x01(\x0b\x32\x14.task.TrainingConfigH\x00\x88\x01\x01\x12*\n\x0blora_config\x18\x05 \x01(\x0b\x32\x10.task.LoRAConfigH\x01\x88\x01\x01\x42\x12\n\x10_training_configB\x0e\n\x0c_lora_config\"\x1d\n\x0bTaskRequest\x12\x0e\n\x06userId\x18\x01 \x01(\t\"8\n\x0cTaskResponse\x12\x0e\n\x06userId\x18\x01 \x01(\t\x12\x18\n\x04task\x18\x02 \x01(\x0b\x32\n.task.Task\"\x8d\x01\n\tTaskComms\x12\x0e\n\x06taskId\x18\x01 \x01(\t\x12\x0e\n\x06userId\x18\x02 \x01(\t\x12\x1c\n\x06status\x18\x03 \x01(\x0e\x32\x0c.task.STATUS\x12\x14\n\x07subject\x18\x04 \x01(\tH\x00\x88\x01\x01\x12\x14\n\x07\x63ontent\x18\x05 \x01(\tH\x01\x88\x01\x01\x42\n\n\x08_subjectB\n\n\x08_content\"\xa7\x02\n\x03Job\x12\r\n\x05jobId\x18\x01 \x01(\t\x12\"\n\x08job_type\x18\x02 \x01(\x0e\x32\x0b.task.TASKSH\x00\x88\x01\x01\x12(\n\njob_status\x18\x03 \x01(\x0e\x32\x0f.task.JobStatusH\x01\x88\x01\x01\x12\x32\n\x0ftraining_config\x18\x04 \x01(\x0b\x32\x14.task.TrainingConfigH\x02\x88\x01\x01\x12*\n\x0blora_config\x18\x05 \x01(\x0b\x32\x10.task.LoRAConfigH\x03\x88\x01\x01\x12\x0f\n\x07job_tag\x18\x06 \x01(\t\x12\x12\n\nmanager_id\x18\x07 \x01(\tB\x0b\n\t_job_typeB\r\n\x0b_job_statusB\x12\n\x10_training_configB\x0e\n\x0c_lora_config\"\x07\n\x05\x45mpty*0\n\x04GPUs\x12\x0b\n\x07\x43UDA_T4\x10\x00\x12\r\n\tCUDA_A100\x10\x01\x12\x0c\n\x08GPU_NONE\x10\x03*6\n\x06STATUS\x12\x08\n\x04IDLE\x10\x00\x12\n\n\x06\x41\x43TIVE\x10\x01\x12\x0c\n\x08\x46INISHED\x10\x02\x12\x08\n\x04\x44OWN\x10\x03*\x1b\n\x06\x44\x45VICE\x12\x08\n\x04\x63uda\x10\x00\x12\x07\n\x03\x63pu\x10\x01*\x1c\n\nBASE_MODEL\x12\x0e\n\nBKSDM_TINY\x10\x00*B\n\x05TASKS\x12\x14\n\x10LoRA_FINETUNNING\x10\x00\x12\x14\n\x10\x46ULL_FINETUNNING\x10\x01\x12\r\n\tTASK_NONE\x10\x02*9\n\nTaskStatus\x12\x0c\n\x08T_ACTIVE\x10\x00\x12\x0e\n\nT_FINISHED\x10\x01\x12\r\n\tT_ERRORED\x10\x02*8\n\tJobStatus\x12\x0c\n\x08J_ACTIVE\x10\x00\x12\x0e\n\nJ_FINISHED\x10\x01\x12\r\n\tJ_ERRORED\x10\x02\x32\xf0\x01\n\x0cTasksService\x12\x34\n\x0bJoinNetwork\x12\x11.task.JoinRequest\x1a\x12.task.JoinResponse\x12\x32\n\tFetchTask\x12\x11.task.TaskRequest\x1a\x12.task.TaskResponse\x12#\n\tCreateJob\x12\t.task.Job\x1a\x0b.task.Empty\x12\x1e\n\x06GetJob\x12\t.task.Job\x1a\t.task.Job\x12\x31\n\tStartTask\x12\x0f.task.TaskComms\x1a\x0f.task.TaskComms(\x01\x30\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'task_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_GPUS']._serialized_start=876
-  _globals['_GPUS']._serialized_end=924
-  _globals['_STATUS']._serialized_start=926
-  _globals['_STATUS']._serialized_end=980
-  _globals['_DEVICE']._serialized_start=982
-  _globals['_DEVICE']._serialized_end=1009
-  _globals['_BASE_MODEL']._serialized_start=1011
-  _globals['_BASE_MODEL']._serialized_end=1039
-  _globals['_TASKS']._serialized_start=1041
-  _globals['_TASKS']._serialized_end=1107
-  _globals['_JOINREQUEST']._serialized_start=20
-  _globals['_JOINREQUEST']._serialized_end=136
-  _globals['_JOINRESPONSE']._serialized_start=138
-  _globals['_JOINRESPONSE']._serialized_end=182
-  _globals['_TRAININGCONFIG']._serialized_start=185
-  _globals['_TRAININGCONFIG']._serialized_end=337
-  _globals['_LORACONFIG']._serialized_start=339
-  _globals['_LORACONFIG']._serialized_end=452
-  _globals['_TASK']._serialized_start=455
-  _globals['_TASK']._serialized_end=641
-  _globals['_TASKREQUEST']._serialized_start=643
-  _globals['_TASKREQUEST']._serialized_end=672
-  _globals['_TASKRESPONSE']._serialized_start=674
-  _globals['_TASKRESPONSE']._serialized_end=730
-  _globals['_TASKCOMMS']._serialized_start=733
-  _globals['_TASKCOMMS']._serialized_end=874
-  _globals['_TASKSSERVICE']._serialized_start=1110
-  _globals['_TASKSSERVICE']._serialized_end=1281
+  _globals['_GPUS']._serialized_start=1260
+  _globals['_GPUS']._serialized_end=1308
+  _globals['_STATUS']._serialized_start=1310
+  _globals['_STATUS']._serialized_end=1364
+  _globals['_DEVICE']._serialized_start=1366
+  _globals['_DEVICE']._serialized_end=1393
+  _globals['_BASE_MODEL']._serialized_start=1395
+  _globals['_BASE_MODEL']._serialized_end=1423
+  _globals['_TASKS']._serialized_start=1425
+  _globals['_TASKS']._serialized_end=1491
+  _globals['_TASKSTATUS']._serialized_start=1493
+  _globals['_TASKSTATUS']._serialized_end=1550
+  _globals['_JOBSTATUS']._serialized_start=1552
+  _globals['_JOBSTATUS']._serialized_end=1608
+  _globals['_JOINREQUEST']._serialized_start=21
+  _globals['_JOINREQUEST']._serialized_end=167
+  _globals['_JOINRESPONSE']._serialized_start=169
+  _globals['_JOINRESPONSE']._serialized_end=243
+  _globals['_TRAININGCONFIG']._serialized_start=246
+  _globals['_TRAININGCONFIG']._serialized_end=398
+  _globals['_LORACONFIG']._serialized_start=400
+  _globals['_LORACONFIG']._serialized_end=513
+  _globals['_TASK']._serialized_start=516
+  _globals['_TASK']._serialized_end=718
+  _globals['_TASKREQUEST']._serialized_start=720
+  _globals['_TASKREQUEST']._serialized_end=749
+  _globals['_TASKRESPONSE']._serialized_start=751
+  _globals['_TASKRESPONSE']._serialized_end=807
+  _globals['_TASKCOMMS']._serialized_start=810
+  _globals['_TASKCOMMS']._serialized_end=951
+  _globals['_JOB']._serialized_start=954
+  _globals['_JOB']._serialized_end=1249
+  _globals['_EMPTY']._serialized_start=1251
+  _globals['_EMPTY']._serialized_end=1258
+  _globals['_TASKSSERVICE']._serialized_start=1611
+  _globals['_TASKSSERVICE']._serialized_end=1851
 # @@protoc_insertion_point(module_scope)

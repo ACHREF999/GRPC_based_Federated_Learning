@@ -39,18 +39,27 @@ enum TASKS {
 
 }
 
+enum TaskStatus {
+    T_ACTIVE = 0 ;
+    T_FINISHED = 1 ;
+    T_ERRORED = 2 ; 
+}
+
 message JoinRequest {
     string userId = 1 ;
     string datasetId = 2 ;
     GPUs gpu = 3;
     string join_secret = 4;
-    repeated string dataset_tags = 5;
+    STATUS status = 5;
+    repeated string dataset_tags = 6;
+
 }
 
 
 message JoinResponse {
     string userId = 1;
-    bool join = 2;
+    STATUS status = 2;
+    bool join = 3;
 
 }
 
@@ -76,9 +85,10 @@ message LoRAConfig {
 
 message Task {
     string taskId = 1;
-    TASKS task_type = 2;
-    optional TrainingConfig training_config = 3 ;
-    optional LoRAConfig lora_config = 4;
+    string userId = 2;
+    TASKS task_type = 3;
+    optional TrainingConfig training_config = 4 ;
+    optional LoRAConfig lora_config = 5;
 
 
 
@@ -109,7 +119,30 @@ message TaskComms {
 }
 
 
+enum JobStatus {
+    J_ACTIVE = 0 ;
+    J_FINISHED = 1 ;
+    J_ERRORED = 2 ; 
+}
 
+
+message Job {
+
+    string jobId = 1;
+    optional TASKS job_type = 2;
+    optional JobStatus job_status = 3; 
+    optional TrainingConfig training_config = 4 ;
+    optional LoRAConfig lora_config = 5;
+    string job_tag = 6;
+    string manager_id = 7 ;
+
+}
+
+
+
+message Empty {
+
+}
 
 
 
@@ -118,6 +151,13 @@ service TasksService {
 
     rpc FetchTask(TaskRequest) returns (TaskResponse);
     // this stream is also used for heartbeat i think
+
+
+    // This is manager's side
+    rpc CreateJob(Job) returns (Empty);
+
+
+    rpc GetJob(Job) returns (Job);
 
 
     rpc StartTask(stream TaskComms) returns (stream TaskComms);

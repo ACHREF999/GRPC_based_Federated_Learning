@@ -17,14 +17,20 @@ import task_pb2_grpc
 
 TEMP_JOIN_SECRET  = 'OKOK'
 
+    
+def generate_id():
+    return '32424'
+
+
 class Particpant:
 
-    def __init__(self,userId,datasetId, gpu,join_secret,dataset_tags=[]):
+    def __init__(self,userId,datasetId, gpu,join_secret,dataset_tags=[],status='IDLE'):
         self.userId= userId;
         self.datasetId= datasetId;
         self.gpu= gpu;
         self.join_secret= join_secret;
         self.dataset_tags= dataset_tags;
+        self.status= status;
 
     def __init__(self,request):
         self.userId= request.userId;
@@ -32,13 +38,14 @@ class Particpant:
         self.gpu= request.gpu;
         self.join_secret= request.join_secret;
         self.dataset_tags= request.dataset_tags;
+        self.status= request.status;
 
     
 class TasksService(task_pb2_grpc.TasksServiceServicer):
 
     def __init__(self) -> None:
         self.participants = set()
-        self.taskGroups = []
+        self.jobs = []
 
         self.lock = threading.Lock()
 
@@ -55,6 +62,91 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
         
         return task_pb2.JoinResponse(userId=participant.userId , join=False)
 
+
+
+    def FetchTask(self, request, context):
+        participant = [p for p in self.participants if p.userId == request.userId][0]
+        task = [j for j in self.jobs if participant.userId in [t.userId for t in j.tasks]][0]
+        return task_pb2.TaskResponse(userId=participant.userId,task=task)
+    
+
+
+    def CreateJob(self, request, context):
+        
+        # we select the participants that can help in the 
+        concerned_participants = [p for p in self.participants if p.status == 'IDLE' and p.dataset_tags.includes(request.jobTag)]
+
+        # now we create a task per participant 
+
+        tasks = []
+
+        for cp in concerned_participants :
+            task = task_pb2.Task(
+                task_id = generate_id(),
+                userId = cp.userId,
+                task_type = request.job_type,
+                training_config = request.training_config,
+                lora_config = request.lora_config
+            )
+            tasks.append(task)
+        
+
+        with self.lock : 
+            self.jobs.add({
+                'job_id' : request.job_id,
+                'job':request,
+                'tasks' : tasks
+            })
+
+        return None;
+
+
+
+    def GetJob(self, request, context):
+        requester , requested_job = request.manager_id, request.job_id
+
+        return [job.job for job in self.jobs if job.job.manager_id == requester and job.job.job_id == requested_job][0] | None 
+
+
+
+
+    def StartTask(self, request_iterator, context): 
+        print('task started : ' , request_iterator.task_id)
+        with self.lock : 
+            # now i upadte the state of the participant
+            self.participants.update()
+            # i also update teh status of the JOB and the status of tasks per job
+            self.jobs.update()
+        
+        # we listen to the participant
+        def recieve_messages():
+
+            try:
+
+                for message in request_iterator: 
+                    # treat the message
+                    """
+                    if status = finished parse the content 
+                    else just update our status on the 
+                    """
+                    pass
+            except e:
+                pass
+            
+        
+        threading.Thread(
+            target=recieve_messages,
+            daemon=True
+        ).start()
+
+
+
+    
+
+
+
+
+        
 
 
 

@@ -44,6 +44,16 @@ class TasksServiceStub:
                 request_serializer=task__pb2.TaskRequest.SerializeToString,
                 response_deserializer=task__pb2.TaskResponse.FromString,
                 _registered_method=True)
+        self.CreateJob = channel.unary_unary(
+                '/task.TasksService/CreateJob',
+                request_serializer=task__pb2.Job.SerializeToString,
+                response_deserializer=task__pb2.Empty.FromString,
+                _registered_method=True)
+        self.GetJob = channel.unary_unary(
+                '/task.TasksService/GetJob',
+                request_serializer=task__pb2.Job.SerializeToString,
+                response_deserializer=task__pb2.Job.FromString,
+                _registered_method=True)
         self.StartTask = channel.stream_stream(
                 '/task.TasksService/StartTask',
                 request_serializer=task__pb2.TaskComms.SerializeToString,
@@ -61,13 +71,27 @@ class TasksServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def FetchTask(self, request, context):
+        """this stream is also used for heartbeat i think
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CreateJob(self, request, context):
+        """This is manager's side
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetJob(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def StartTask(self, request_iterator, context):
-        """this stream is also used for heartbeat i think
+        """we continuosly check the participants pulse
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -85,6 +109,16 @@ def add_TasksServiceServicer_to_server(servicer, server):
                     servicer.FetchTask,
                     request_deserializer=task__pb2.TaskRequest.FromString,
                     response_serializer=task__pb2.TaskResponse.SerializeToString,
+            ),
+            'CreateJob': grpc.unary_unary_rpc_method_handler(
+                    servicer.CreateJob,
+                    request_deserializer=task__pb2.Job.FromString,
+                    response_serializer=task__pb2.Empty.SerializeToString,
+            ),
+            'GetJob': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetJob,
+                    request_deserializer=task__pb2.Job.FromString,
+                    response_serializer=task__pb2.Job.SerializeToString,
             ),
             'StartTask': grpc.stream_stream_rpc_method_handler(
                     servicer.StartTask,
@@ -146,6 +180,60 @@ class TasksService:
             '/task.TasksService/FetchTask',
             task__pb2.TaskRequest.SerializeToString,
             task__pb2.TaskResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CreateJob(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/task.TasksService/CreateJob',
+            task__pb2.Job.SerializeToString,
+            task__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetJob(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/task.TasksService/GetJob',
+            task__pb2.Job.SerializeToString,
+            task__pb2.Job.FromString,
             options,
             channel_credentials,
             insecure,
