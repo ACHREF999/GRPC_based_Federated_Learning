@@ -136,17 +136,13 @@ class TrainingManager :
         return None
 
 
+    
 
-    def register(self,job,p_ids):
+    def register(self,job):
         if (self.get_job(job.id) != None ):
             raise ValueError(f'Job already exists {job.id}')
         
-        tasks = []
-        for p_id in p_ids :
-            task = Task(generate_id(),p_id,job.job_type,'PENDING',job.training_config,job.lora_config)
-            tasks.append(task)
 
-        job.tasks = tasks
         
         with self.lock : 
             self.jobs.add(job)
@@ -156,13 +152,34 @@ class TrainingManager :
         return job
     
 
-    def start_job(self,j_id):
-        # for each participant assign the task a
-        j = self.get_job(j_id)
-        for task in j.tasks :
-            pass 
-            
-        pass
+    def instantiate_job(self,job_id,p_ids):
+        job = self.get_job(job_id)
+        if ( job == None ):
+            raise ValueError(f'Job Does Not exist {job_id}')
+    
+        with self.lock:
+            tasks = []
+            for p_id in p_ids :
+                task = Task(generate_id(),p_id,job.job_type,'PENDING',job.training_config,job.lora_config)
+                tasks.append(task)
+
+            job.tasks = tasks
+        
+        # sync with db
+        
+        return job
+    
+    def task_ack(self,task_id,p_id):
+        
+        with self.lock : 
+            for j in self.jobs : 
+                for task in j.tasks :
+                    if( task.id == task_id and task.user_id == p_id):
+                        task.status = 'TRAINING'
+        
+
+
+
 
 
 
@@ -202,6 +219,21 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
                             # comms
                             # so we send the task with status pending , 
                             # we get the ack and we set it active in our end
+                            match message.subject:
+                                case 'ACK':
+                                    # we get task by : task_id and p_id and we set its status to training
+
+                                    break;
+                                
+                                case 'FINISH':
+                                    # we get the task , save the transfered wights and update status
+                                    break;
+                                
+                                case 'ERROR':
+                                    # we get the task , update status and maybe update the corresponding job to not care for it 
+                                    break;
+                                case _ :
+                                    break;
 
                             break;
                         case task_pb2.Heartbeat:
@@ -230,22 +262,33 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
 
 
     def CreateJob(self, request, context):
-        p_ids = self.participantsManager.get_needed_participnts(request.tag)
         
 
 
         #Training Manager will take care of tasks creation
         job = Job(generate_id(),request.manager_id,'PENDING',None)
 
-        job = self.trainingManager.register(job,p_ids=p_ids)
+        job = self.trainingManager.register(job)
 
 
     def StartJob(self,request,context):
-        j = self.jobsManager.get_job(request.job_id)
+        job = self.jobsManager.get_job(request.job_id)
+        if(job==None): raise ValueError('Job Not Existing')
+        p_ids = self.participantsManager.get_needed_participnts(job.tag)
+
         # or I can instantiate the tasks here ??
-        for task in j.tasks : 
-            self.participantsManager.send_to(task.p_id,task)
+        job = self.trainingManager.instantiate_job(request.job_id,p_ids=p_ids)
+
+        for task in job.tasks:
+            # this will send the task message to the corresponing client
+            self.participantsManager.assign_task(task.p_id,task);
+
+
     
+
+        
+
+
 
     def GetJob(self, request, context):
         return super().GetJob(request, context)
