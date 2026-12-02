@@ -58,9 +58,8 @@ message JoinRequest {
 
 message JoinResponse {
     string userId = 1;
-    STATUS status = 2;
-    bool join = 3;
-
+    bool accepted = 2;
+    string message = 3;
 }
 
 
@@ -87,7 +86,7 @@ message Task {
     string taskId = 1;
     string userId = 2;
     TASKS task_type = 3;
-    optional TrainingConfig training_config = 4 ;
+    TrainingConfig training_config = 4 ;
     optional LoRAConfig lora_config = 5;
 
 
@@ -140,14 +139,43 @@ message Job {
 
 
 
+message Hearbeat {
+    int64 timestamp = 1 ;
+    string status = 2;
+
+}
+
 message Empty {
 
 }
 
+// p --> c
+message ParticipantMessage {
+    oneof payload {
+        JoinRequest join_request = 1;
+        TaskComms task_comms= 3;
+        Hearbeat heartbeat = 4;
+
+    }
+}
+
+
+// c --> p
+message CoordinatorMessage {
+    oneof payload {
+        JoinResponse join_response = 1;
+        Task task = 2;
+        TaskComms task_comms= 3;
+        Hearbeat heartbeat = 4;
+
+    }
+}
 
 
 service TasksService {
-    rpc JoinNetwork(JoinRequest) returns (JoinResponse);
+
+    rpc JoinNetwork(stream ParticipantMessage) returns (stream CoordinatorMessage);
+
 
     rpc FetchTask(TaskRequest) returns (TaskResponse);
     // this stream is also used for heartbeat i think
