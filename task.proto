@@ -83,8 +83,8 @@ message LoRAConfig {
 }
 
 message Task {
-    string taskId = 1;
-    string userId = 2;
+    string task_id = 1;
+    string user_id = 2;
     TASKS task_type = 3;
     TrainingConfig training_config = 4 ;
     optional LoRAConfig lora_config = 5;
@@ -106,8 +106,8 @@ message TaskResponse  {
 }
 
 message TaskComms {
-    string taskId = 1;
-    string userId = 2;
+    string task_id = 1;
+    string user_id = 2;
     STATUS status = 3;
 
     optional string subject = 4;
@@ -128,12 +128,12 @@ enum JobStatus {
 message Job {
 
     string jobId = 1;
+    string manager_id = 7 ;
     optional TASKS job_type = 2;
+    string tag = 6;
     optional JobStatus job_status = 3; 
     optional TrainingConfig training_config = 4 ;
     optional LoRAConfig lora_config = 5;
-    string job_tag = 6;
-    string manager_id = 7 ;
 
 }
 
@@ -177,20 +177,11 @@ service TasksService {
     rpc JoinNetwork(stream ParticipantMessage) returns (stream CoordinatorMessage);
 
 
-    rpc FetchTask(TaskRequest) returns (TaskResponse);
-    // this stream is also used for heartbeat i think
-
+  
 
     // This is manager's side
     rpc CreateJob(Job) returns (Empty);
-
-
     rpc GetJob(Job) returns (Job);
-
-
-    rpc StartTask(stream TaskComms) returns (stream TaskComms);
-    // we continuosly check the participants pulse
-
 
     
 

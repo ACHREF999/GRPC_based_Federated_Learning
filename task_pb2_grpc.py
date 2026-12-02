@@ -34,15 +34,10 @@ class TasksServiceStub:
         Args:
             channel: A grpc.Channel.
         """
-        self.JoinNetwork = channel.unary_unary(
+        self.JoinNetwork = channel.stream_stream(
                 '/task.TasksService/JoinNetwork',
-                request_serializer=task__pb2.JoinRequest.SerializeToString,
-                response_deserializer=task__pb2.JoinResponse.FromString,
-                _registered_method=True)
-        self.FetchTask = channel.unary_unary(
-                '/task.TasksService/FetchTask',
-                request_serializer=task__pb2.TaskRequest.SerializeToString,
-                response_deserializer=task__pb2.TaskResponse.FromString,
+                request_serializer=task__pb2.ParticipantMessage.SerializeToString,
+                response_deserializer=task__pb2.CoordinatorMessage.FromString,
                 _registered_method=True)
         self.CreateJob = channel.unary_unary(
                 '/task.TasksService/CreateJob',
@@ -54,25 +49,13 @@ class TasksServiceStub:
                 request_serializer=task__pb2.Job.SerializeToString,
                 response_deserializer=task__pb2.Job.FromString,
                 _registered_method=True)
-        self.StartTask = channel.stream_stream(
-                '/task.TasksService/StartTask',
-                request_serializer=task__pb2.TaskComms.SerializeToString,
-                response_deserializer=task__pb2.TaskComms.FromString,
-                _registered_method=True)
 
 
 class TasksServiceServicer:
     """Missing associated documentation comment in .proto file."""
 
-    def JoinNetwork(self, request, context):
+    def JoinNetwork(self, request_iterator, context):
         """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def FetchTask(self, request, context):
-        """this stream is also used for heartbeat i think
-        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -90,25 +73,13 @@ class TasksServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def StartTask(self, request_iterator, context):
-        """we continuosly check the participants pulse
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
 
 def add_TasksServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
-            'JoinNetwork': grpc.unary_unary_rpc_method_handler(
+            'JoinNetwork': grpc.stream_stream_rpc_method_handler(
                     servicer.JoinNetwork,
-                    request_deserializer=task__pb2.JoinRequest.FromString,
-                    response_serializer=task__pb2.JoinResponse.SerializeToString,
-            ),
-            'FetchTask': grpc.unary_unary_rpc_method_handler(
-                    servicer.FetchTask,
-                    request_deserializer=task__pb2.TaskRequest.FromString,
-                    response_serializer=task__pb2.TaskResponse.SerializeToString,
+                    request_deserializer=task__pb2.ParticipantMessage.FromString,
+                    response_serializer=task__pb2.CoordinatorMessage.SerializeToString,
             ),
             'CreateJob': grpc.unary_unary_rpc_method_handler(
                     servicer.CreateJob,
@@ -119,11 +90,6 @@ def add_TasksServiceServicer_to_server(servicer, server):
                     servicer.GetJob,
                     request_deserializer=task__pb2.Job.FromString,
                     response_serializer=task__pb2.Job.SerializeToString,
-            ),
-            'StartTask': grpc.stream_stream_rpc_method_handler(
-                    servicer.StartTask,
-                    request_deserializer=task__pb2.TaskComms.FromString,
-                    response_serializer=task__pb2.TaskComms.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -137,7 +103,7 @@ class TasksService:
     """Missing associated documentation comment in .proto file."""
 
     @staticmethod
-    def JoinNetwork(request,
+    def JoinNetwork(request_iterator,
             target,
             options=(),
             channel_credentials=None,
@@ -147,39 +113,12 @@ class TasksService:
             wait_for_ready=None,
             timeout=None,
             metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
+        return grpc.experimental.stream_stream(
+            request_iterator,
             target,
             '/task.TasksService/JoinNetwork',
-            task__pb2.JoinRequest.SerializeToString,
-            task__pb2.JoinResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def FetchTask(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/task.TasksService/FetchTask',
-            task__pb2.TaskRequest.SerializeToString,
-            task__pb2.TaskResponse.FromString,
+            task__pb2.ParticipantMessage.SerializeToString,
+            task__pb2.CoordinatorMessage.FromString,
             options,
             channel_credentials,
             insecure,
@@ -234,33 +173,6 @@ class TasksService:
             '/task.TasksService/GetJob',
             task__pb2.Job.SerializeToString,
             task__pb2.Job.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def StartTask(request_iterator,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.stream_stream(
-            request_iterator,
-            target,
-            '/task.TasksService/StartTask',
-            task__pb2.TaskComms.SerializeToString,
-            task__pb2.TaskComms.FromString,
             options,
             channel_credentials,
             insecure,
