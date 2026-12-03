@@ -328,11 +328,12 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
             return
 
         req = first.join_request
+        print(req)
         if not hmac.compare_digest(req.join_secret.encode(), JOIN_SECRET.encode()):
             yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
                 user_id=req.user_id, accepted=False, message="Invalid join secret"))
             return
-
+        
         if not req.user_id:
             yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
                 accepted=False, message="user_id is required"))
