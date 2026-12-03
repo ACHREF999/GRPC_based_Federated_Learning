@@ -5,8 +5,7 @@ package task;
 enum GPUs {
     CUDA_T4 = 0;
     CUDA_A100 = 1;
-
-    GPU_NONE = 3;
+    GPU_NONE = 2;
 }
 
 enum STATUS {
@@ -17,45 +16,42 @@ enum STATUS {
 }
 
 enum DEVICE {
-    cuda = 0;
-    cpu = 1;
-
+    CUDA = 0;
+    CPU = 1;
 }
 
 enum BASE_MODEL {
-
-    BKSDM_TINY= 0;
-
-    
+    BKSDM_TINY = 0;
 }
 
 enum TASKS {
     LoRA_FINETUNNING = 0;
-    FULL_FINETUNNING = 1 ;
-    
-    
+    FULL_FINETUNNING = 1;
     TASK_NONE = 2;
-
-
 }
 
 enum TaskStatus {
-    T_PENDING = 0 ;
-    T_ACTIVE = 1 ;
-    T_FINISHED = 2 ;
-    T_ERRORED = 3 ; 
+    T_PENDING = 0;
+    T_ACTIVE = 1;
+    T_FINISHED = 2;
+    T_ERRORED = 3;
+}
+
+enum JobStatus {
+    J_PENDING = 0;
+    J_ACTIVE = 1;
+    J_FINISHED = 2;
+    J_ERRORED = 3;
 }
 
 message JoinRequest {
-    string user_id = 1 ;
-    string dataset_id = 2 ;
+    string user_id = 1;
+    string dataset_id = 2;
     GPUs gpu = 3;
     string join_secret = 4;
     STATUS status = 5;
     repeated string dataset_tags = 6;
-
 }
-
 
 message JoinResponse {
     string user_id = 1;
@@ -63,130 +59,88 @@ message JoinResponse {
     string message = 3;
 }
 
-
-
-
 message TrainingConfig {
     int32 batch_size = 1;
     int32 num_epochs = 2;
-    double lr = 3 ;
+    double lr = 3;
     BASE_MODEL base_model = 4;
-    optional DEVICE device = 5; 
-
+    optional DEVICE device = 5;
 }
 
 message LoRAConfig {
-    int32 lora_r = 2;
-    double lora_alpha = 3;
-    string lora_bias = 4;
-    double lora_dropout = 5;
-    repeated string target_modules = 6;
+    int32 lora_r = 1;
+    double lora_alpha = 2;
+    string lora_bias = 3;
+    double lora_dropout = 4;
+    repeated string target_modules = 5;
 }
 
 message Task {
     string task_id = 1;
     string user_id = 2;
     TASKS task_type = 3;
-    TrainingConfig training_config = 4 ;
+    TrainingConfig training_config = 4;
     optional LoRAConfig lora_config = 5;
-
-
-
+    TaskStatus status = 6;
 }
-
-// i need a heartbeat thread in participants
 
 message TaskRequest {
-    string userId = 1;
+    string user_id = 1;
 }
 
-message TaskResponse  {
-    string userId = 1;
+message TaskResponse {
+    string user_id = 1;
     Task task = 2;
-        
 }
 
 message TaskComms {
     string task_id = 1;
     string user_id = 2;
     STATUS status = 3;
-
     optional string subject = 4;
     optional string content = 5;
-
-
-    
 }
-
-
-enum JobStatus {
-    J_PENDING = 0 ;
-    J_ACTIVE = 1 ;
-    J_FINISHED = 2 ;
-    J_ERRORED = 3 ; 
-}
-
 
 message Job {
-
-    string jobId = 1;
-    string manager_id = 7 ;
+    string job_id = 1;
     optional TASKS job_type = 2;
-    string tag = 6;
-    optional JobStatus job_status = 3; 
-    optional TrainingConfig training_config = 4 ;
+    optional JobStatus job_status = 3;
+    optional TrainingConfig training_config = 4;
     optional LoRAConfig lora_config = 5;
-
+    string tag = 6;
+    string manager_id = 7;
+    repeated Task tasks = 8;
 }
 
-
-
-message Hearbeat {
-    int64 timestamp = 1 ;
+message Heartbeat {
+    int64 timestamp = 1;
     string status = 2;
-
 }
 
-message Empty {
+message Empty {}
 
-}
-
-// p --> c
 message ParticipantMessage {
     oneof payload {
         JoinRequest join_request = 1;
-        TaskComms task_comms= 3;
-        Hearbeat heartbeat = 4;
-
+        TaskComms task_comms = 3;
+        Heartbeat heartbeat = 4;
     }
 }
 
-
-// c --> p
 message CoordinatorMessage {
     oneof payload {
         JoinResponse join_response = 1;
         Task task = 2;
-        TaskComms task_comms= 3;
-        Hearbeat heartbeat = 4;
-
+        TaskComms task_comms = 3;
+        Heartbeat heartbeat = 4;
     }
 }
 
-
 service TasksService {
+    rpc JoinNetwork(stream ParticipantMessage)
+        returns (stream CoordinatorMessage);
 
-    rpc JoinNetwork(stream ParticipantMessage) returns (stream CoordinatorMessage);
-
-
-  
-
-    // This is manager's side
     rpc CreateJob(Job) returns (Empty);
+    rpc StartJob(Job) returns (Job);
     rpc GetJob(Job) returns (Job);
-
-    
-
 }
-
-
