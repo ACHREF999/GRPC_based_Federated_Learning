@@ -1,320 +1,454 @@
-import grpc
-import threading
-from concurrent import futures
+import base64
+import binascii
+import hmac
+import logging
+import os
 import queue
+import threading
 import time
+import uuid
+from concurrent import futures
+
+import grpc
 
 import task_pb2
 import task_pb2_grpc
 
-TEMP_JOIN_SECRET  = 'OKOK'
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+log = logging.getLogger("coordinator")
 
-    
-def generate_id():
-    return '32424'
+JOIN_SECRET = os.environ.get("JOIN_SECRET", "OKOK")  # TODO: real secret management
+HEARTBEAT_TIMEOUT = 30        # seconds without a pulse before a participant is dropped
+REAPER_INTERVAL = 5           # how often the reaper checks
+WEIGHTS_DIR = os.environ.get("WEIGHTS_DIR", "weights")
+INSECURE_PORT = 50051
+MAX_MSG = 256 * 1024 * 1024   # LoRA weights arrive in a single message (gRPC default is 4 MB)
 
 
+def generate_id() -> str:
+    return uuid.uuid4().hex
 
 
-class Participant : 
+# --------------------------------------------------------------------------- #
+# Domain models
+# --------------------------------------------------------------------------- #
 
-    def __init__(self,id,stream,datasetId, gpu,last_pulse=int(time.time()),dataset_tags=[],status='IDLE'):
+class Participant:
+    def __init__(self, id, datasetId, gpu, dataset_tags=None, status=task_pb2.IDLE):
         self.id = id
-        self.stream = stream
+        self.datasetId = datasetId
+        self.gpu = gpu
+        self.dataset_tags = list(dataset_tags or [])
+        self.status = status
+        self.last_pulse = time.time()
+        self.current_task_id = None
+        # Outbox of CoordinatorMessage; None is the "close this stream" sentinel
         self.queue = queue.Queue()
 
-        self.gpu = gpu;
-        self.datasetId = datasetId;
-        self.dataset_tags = dataset_tags;
 
-        self.last_pulse = last_pulse ;
-        self.status = status;
-
-
-
-
-class ParticipantsManager : 
-
-    def __init__(self):
-        self.participants = set()
-        self.lock = threading.Lock()
-
-    def get_participant(self,p_id):
-        for p in self.participants :
-            if(p.id== p_id) :  return p
-        
-        return None
-
-    def get_needed_participnts(self,tag):
-        p_ids = []
-
-        with self.lock:
-            for p in self.participants:
-                if (tag in p.dataset_tags and p.status == 'IDLE') :
-                    p_ids.append(p.id)
-
-
-        return p_ids
-
-    def register(self,participant):
-        if (self.get_participant(participant.id) != None ):
-            raise ValueError(f'Participant already exists {participant.id}')
-        with self.lock : 
-            self.participants.add(participant)
-    
-    def unregister(self,p_id):
-
-        if ( ( p:= self.get_participant(p_id) ) == None ):
-            raise ValueError(f'Participant Does Not  Exist {p_id}')
-        with self.lock : 
-            self.participants.remove(p)
-    
-    def send_to(self,p_id , message):
-        participant = self.get_participant(p_id)
-
-        if (participant == None):
-            raise ValueError(f'Participant Does Not  Exist {p_id}')
-        
-        participant.queue.push(message)
-
-
-    def assign_task(self,p_id,task):
-        p = self.get_participant(p_id)
-        if (p==None):
-            raise ValueError(f'Participant not existing : {p_id} ')
-        
-        if (p.status != 'IDLE') :
-            raise ValueError(f'Participant not free {p_id}')
-        
-        
-        message = task_pb2.Task(task_id=task.id,user_id=task.p_id,task_type=task.task_type,training_config=task.training_config,lora_config=task.lora_config)
-        
-        
-        self.send_to(p_id,message)
-
-        pass
-
-
-class Task : 
-
-    def __init__(self, id, p_id, task_type, status, training_config, lora_config=None):
+class Task:
+    def __init__(self, id, p_id, job_id, task_type, training_config, lora_config=None,
+                 status=task_pb2.T_PENDING):
         self.id = id
         self.p_id = p_id
+        self.job_id = job_id
         self.task_type = task_type
         self.training_config = training_config
         self.lora_config = lora_config
-        
         self.status = status
 
+    def to_proto(self):
+        msg = task_pb2.Task(
+            task_id=self.id,
+            user_id=self.p_id,
+            task_type=self.task_type,
+            status=self.status,
+        )
+        if self.training_config is not None:
+            msg.training_config.CopyFrom(self.training_config)
+        if self.lora_config is not None:
+            msg.lora_config.CopyFrom(self.lora_config)
+        return msg
 
 
-
-class Job : 
-
-    def __init__(self, id, manager_id, job_type, status, tasks=[]):
+class Job:
+    def __init__(self, id, manager_id, job_type, tag, training_config=None,
+                 lora_config=None, status=task_pb2.J_PENDING):
         self.id = id
         self.manager_id = manager_id
-        self.tasks = tasks
         self.job_type = job_type
-
+        self.tag = tag
+        self.training_config = training_config
+        self.lora_config = lora_config
         self.status = status
+        self.tasks = []
+
+    def to_proto(self):
+        msg = task_pb2.Job(
+            job_id=self.id,
+            job_type=self.job_type,
+            job_status=self.status,
+            tag=self.tag,
+            manager_id=self.manager_id,
+        )
+        if self.training_config is not None:
+            msg.training_config.CopyFrom(self.training_config)
+        if self.lora_config is not None:
+            msg.lora_config.CopyFrom(self.lora_config)
+        msg.tasks.extend(t.to_proto() for t in self.tasks)
+        return msg
 
 
+# --------------------------------------------------------------------------- #
+# Participants
+# --------------------------------------------------------------------------- #
 
-
-
-class TrainingManager : 
+class ParticipantsManager:
     def __init__(self):
-        self.jobs = set()
-        self.lock = threading.Lock()
-    
+        self.participants = {}          # id -> Participant
+        self.lock = threading.RLock()
 
-    def get_job(self,j_id):
-        for j in self.jobs :
-            if(j.id== j_id) :  return j
-        
-        return None
-
-
-    
-
-    def register(self,job):
-        if (self.get_job(job.id) != None ):
-            raise ValueError(f'Job already exists {job.id}')
-        
-
-        
-        with self.lock : 
-            self.jobs.add(job)
-        
-        # save to db here ?
-
-        return job
-    
-
-    def instantiate_job(self,job_id,p_ids):
-        job = self.get_job(job_id)
-        if ( job == None ):
-            raise ValueError(f'Job Does Not exist {job_id}')
-    
+    def get_participant(self, p_id):
         with self.lock:
-            tasks = []
-            for p_id in p_ids :
-                task = Task(generate_id(),p_id,job.job_type,'PENDING',job.training_config,job.lora_config)
-                tasks.append(task)
+            return self.participants.get(p_id)
 
-            job.tasks = tasks
-        
-        # sync with db
-        
+    def register(self, participant):
+        with self.lock:
+            if participant.id in self.participants:
+                raise ValueError(f"Participant already exists {participant.id}")
+            self.participants[participant.id] = participant
+
+    def unregister(self, p_id):
+        with self.lock:
+            if self.participants.pop(p_id, None) is None:
+                raise ValueError(f"Participant does not exist {p_id}")
+
+    def send_to(self, p_id, message):
+        participant = self.get_participant(p_id)
+        if participant is None:
+            raise ValueError(f"Participant does not exist {p_id}")
+        participant.queue.put(message)
+
+    def reserve_idle(self, tag):
+        """Atomically pick every IDLE participant that has `tag` and mark it busy,
+        so two concurrent StartJob calls can't grab the same participant."""
+        reserved = []
+        with self.lock:
+            for p in self.participants.values():
+                if tag in p.dataset_tags and p.status == task_pb2.IDLE:
+                    p.status = task_pb2.ACTIVE
+                    reserved.append(p.id)
+        return reserved
+
+    def release(self, p_id):
+        p = self.get_participant(p_id)
+        if p is not None:
+            with self.lock:
+                p.status = task_pb2.IDLE
+                p.current_task_id = None
+
+    def assign_task(self, p_id, task):
+        """Push the task to the participant. Participant must already be reserved."""
+        p = self.get_participant(p_id)
+        if p is None:
+            raise ValueError(f"Participant not existing: {p_id}")
+        with self.lock:
+            p.current_task_id = task.id
+        self.send_to(p_id, task_pb2.CoordinatorMessage(task=task.to_proto()))
+
+    def pulse(self, p_id):
+        p = self.get_participant(p_id)
+        if p is not None:
+            p.last_pulse = time.time()
+
+    def stale_ids(self, timeout):
+        now = time.time()
+        with self.lock:
+            return [p.id for p in self.participants.values() if now - p.last_pulse > timeout]
+
+
+# --------------------------------------------------------------------------- #
+# Jobs / tasks
+# --------------------------------------------------------------------------- #
+
+class TrainingManager:
+    TERMINAL = (task_pb2.T_FINISHED, task_pb2.T_ERRORED)
+
+    def __init__(self):
+        self.jobs = {}                  # id -> Job
+        self.lock = threading.RLock()
+
+    def get_job(self, j_id):
+        with self.lock:
+            return self.jobs.get(j_id)
+
+    def register(self, job):
+        with self.lock:
+            if job.id in self.jobs:
+                raise ValueError(f"Job already exists {job.id}")
+            self.jobs[job.id] = job
+        # TODO: persist to db
         return job
-    
-    def task_ack(self,task_id,p_id):
-        
-        with self.lock : 
-            for j in self.jobs : 
-                for task in j.tasks :
-                    if( task.id == task_id and task.user_id == p_id):
-                        task.status = 'TRAINING'
-        
+
+    def instantiate_job(self, job_id, p_ids):
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if job is None:
+                raise ValueError(f"Job does not exist {job_id}")
+            job.tasks = [
+                Task(generate_id(), p_id, job.id, job.job_type,
+                     job.training_config, job.lora_config)
+                for p_id in p_ids
+            ]
+            job.status = task_pb2.J_ACTIVE
+        # TODO: sync with db
+        return job
+
+    def find_task(self, task_id, p_id):
+        """Return (job, task) only if the task belongs to that participant."""
+        with self.lock:
+            for job in self.jobs.values():
+                for t in job.tasks:
+                    if t.id == task_id and t.p_id == p_id:
+                        return job, t
+        return None, None
+
+    def set_task_status(self, task_id, p_id, status):
+        with self.lock:
+            job, task = self.find_task(task_id, p_id)
+            if task is None:
+                return None
+            task.status = status
+            self._refresh_job_status(job)
+            return task
+
+    def _refresh_job_status(self, job):
+        if not job.tasks or any(t.status not in self.TERMINAL for t in job.tasks):
+            return
+        if all(t.status == task_pb2.T_FINISHED for t in job.tasks):
+            job.status = task_pb2.J_FINISHED
+        else:
+            job.status = task_pb2.J_ERRORED
 
 
+# --------------------------------------------------------------------------- #
+# gRPC service
+# --------------------------------------------------------------------------- #
 
-
-
-
-    
 class TasksService(task_pb2_grpc.TasksServiceServicer):
 
-    def __init__(self) -> None:
+    def __init__(self):
         self.participantsManager = ParticipantsManager()
         self.trainingManager = TrainingManager()
-        self.jobs = []
+        threading.Thread(target=self._reaper, daemon=True).start()
 
-        self.lock = threading.Lock()
+    # ---- background: drop participants that stopped sending heartbeats ---- #
+    def _reaper(self):
+        while True:
+            time.sleep(REAPER_INTERVAL)
+            for p_id in self.participantsManager.stale_ids(HEARTBEAT_TIMEOUT):
+                log.warning("participant %s timed out", p_id)
+                p = self.participantsManager.get_participant(p_id)
+                if p is not None:
+                    p.queue.put(None)   # makes JoinNetwork close + clean up
 
-    def JoinNetwork(self, stream, context):
-        participant = None
-        
-        # backgrounding the listen
-        def handler():
-                
-            try: 
-                while stream is open :
-                    message = stream.receive()
+    # ---- message handlers (called from the reader thread) ---- #
+    def _handle_task_comms(self, participant, comms):
+        subject = comms.subject if comms.HasField("subject") else ""
+        pm, tm = self.participantsManager, self.trainingManager
 
-                    match message.payload:
-                        case task_pb2.JoinRequest:
-                            # first join
-                            candidate_participant = Participant(id=message.id,stream=stream,datasetId=message.datasetId,gpu=message.gpu,dataset_tags=message.dataset_tags)
+        if subject == "ACK":
+            tm.set_task_status(comms.task_id, participant.id, task_pb2.T_ACTIVE)
+            log.info("task %s ACK from %s", comms.task_id, participant.id)
 
-                            self.participantsManager.register(candidate_participant)
+        elif subject == "FINISH":
+            job, task = tm.find_task(comms.task_id, participant.id)
+            if task is None:
+                log.warning("FINISH for unknown task %s from %s", comms.task_id, participant.id)
+                return
+            if comms.HasField("content"):
+                self._save_weights(task.id, comms.content)
+            tm.set_task_status(task.id, participant.id, task_pb2.T_FINISHED)
+            pm.release(participant.id)
+            log.info("task %s finished by %s", task.id, participant.id)
 
-                            participant = candidate_participant
+        elif subject == "ERROR":
+            reason = comms.content if comms.HasField("content") else ""
+            tm.set_task_status(comms.task_id, participant.id, task_pb2.T_ERRORED)
+            pm.release(participant.id)
+            log.error("task %s errored on %s: %s", comms.task_id, participant.id, reason)
 
-                            stream.send(task_pb2.JoinResponse(user_id=participant.id,accepted=True,message='Welcome'))
+        else:
+            log.warning("unknown TaskComms subject %r from %s", subject, participant.id)
 
-                            break;
-                        case task_pb2.TaskComms :
-                            # comms
-                            # so we send the task with status pending , 
-                            # we get the ack and we set it active in our end
-                            match message.subject:
-                                case 'ACK':
-                                    # we get task by : task_id and p_id and we set its status to training
+    @staticmethod
+    def _save_weights(task_id, content):
+        # Participants send the adapter folder as a zip, base64-encoded (the proto
+        # field is a string). For bigger models, send a URI to object storage instead.
+        os.makedirs(WEIGHTS_DIR, exist_ok=True)
+        try:
+            data = base64.b64decode(content, validate=True)
+            path = os.path.join(WEIGHTS_DIR, f"{task_id}.zip")
+            with open(path, "wb") as f:
+                f.write(data)
+        except (ValueError, binascii.Error):
+            path = os.path.join(WEIGHTS_DIR, f"{task_id}.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        log.info("saved weights for task %s -> %s", task_id, path)
 
-                                    break;
-                                
-                                case 'FINISH':
-                                    # we get the task , save the transfered wights and update status
-                                    break;
-                                
-                                case 'ERROR':
-                                    # we get the task , update status and maybe update the corresponding job to not care for it 
-                                    break;
-                                case _ :
-                                    break;
+    def _reader(self, participant, request_iterator):
+        try:
+            for message in request_iterator:
+                kind = message.WhichOneof("payload")
+                if kind == "task_comms":
+                    self._handle_task_comms(participant, message.task_comms)
+                elif kind == "heartbeat":
+                    self.participantsManager.pulse(participant.id)
+                    participant.queue.put(task_pb2.CoordinatorMessage(
+                        heartbeat=task_pb2.Heartbeat(timestamp=int(time.time()), status="OK")))
+                elif kind == "join_request":
+                    log.warning("duplicate JoinRequest from %s ignored", participant.id)
+                else:
+                    log.warning("unknown payload from %s", participant.id)
+        except grpc.RpcError:
+            pass
+        except Exception:
+            log.exception("reader crashed for %s", participant.id)
+        finally:
+            participant.queue.put(None)     # signal: unregister + close
 
-                            break;
-                        case task_pb2.Heartbeat:
-                            # heartBeat
-                            
-                            break;
-                        case _ : 
-                            # unkown
-                            break;
-            finally :
-                self.participantsManager.send_to(participant.id,None);
-                # the None is a signal to unregister the participant
-            
-            threading.Thread(target=handler,daemon=True).start()
+    # ---- RPCs ---- #
+    def JoinNetwork(self, request_iterator, context):
+        # 1) first message must be a valid JoinRequest
+        first = next(request_iterator, None)
+        if first is None or first.WhichOneof("payload") != "join_request":
+            yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
+                accepted=False, message="First message must be a JoinRequest"))
+            return
 
-        # slinging the send
-        while context.is_active():
-            try:
-                message = participant.queue.get(timeout=0.5)
-            except queue.Empty:
-                continue;
-            if message is None:
-                self.participantsManager.unregister(p_id=participant.id)
-                break;
-            yield message
+        req = first.join_request
+        if not hmac.compare_digest(req.join_secret.encode(), JOIN_SECRET.encode()):
+            yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
+                user_id=req.user_id, accepted=False, message="Invalid join secret"))
+            return
 
+        if not req.user_id:
+            yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
+                accepted=False, message="user_id is required"))
+            return
+
+        participant = Participant(
+            id=req.user_id,
+            datasetId=req.dataset_id,
+            gpu=req.gpu,
+            dataset_tags=list(req.dataset_tags),
+        )
+        try:
+            self.participantsManager.register(participant)
+        except ValueError as e:
+            yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
+                user_id=req.user_id, accepted=False, message=str(e)))
+            return
+
+        log.info("participant %s joined (tags=%s)", participant.id, participant.dataset_tags)
+        yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
+            user_id=participant.id, accepted=True, message="Welcome"))
+
+        # 2) listen in the background, send from this generator
+        threading.Thread(target=self._reader, args=(participant, request_iterator),
+                         daemon=True).start()
+
+        try:
+            while context.is_active():
+                try:
+                    message = participant.queue.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if message is None:
+                    break
+                yield message
+        finally:
+            self._on_disconnect(participant)
+
+    def _on_disconnect(self, participant):
+        log.info("participant %s leaving", participant.id)
+        # If they were mid-task, mark it errored so the job doesn't hang forever
+        if participant.current_task_id:
+            self.trainingManager.set_task_status(
+                participant.current_task_id, participant.id, task_pb2.T_ERRORED)
+        try:
+            self.participantsManager.unregister(participant.id)
+        except ValueError:
+            pass
 
     def CreateJob(self, request, context):
-        
+        if not request.tag:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "tag is required")
+        if not request.HasField("training_config"):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "training_config is required")
 
+        job_type = request.job_type if request.HasField("job_type") else task_pb2.TASK_NONE
+        if job_type == task_pb2.LoRA_FINETUNNING and not request.HasField("lora_config"):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT,
+                          "lora_config is required for LoRA fine-tuning")
 
-        #Training Manager will take care of tasks creation
-        job = Job(generate_id(),request.manager_id,'PENDING',None)
+        job = Job(
+            id=generate_id(),
+            manager_id=request.manager_id,
+            job_type=job_type,
+            tag=request.tag,
+            training_config=request.training_config,
+            lora_config=request.lora_config if request.HasField("lora_config") else None,
+        )
+        self.trainingManager.register(job)
+        log.info("job %s created (tag=%s)", job.id, job.tag)
+        return task_pb2.Empty()
 
-        job = self.trainingManager.register(job)
+    def StartJob(self, request, context):
+        job = self.trainingManager.get_job(request.job_id)
+        if job is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, f"Job not found: {request.job_id}")
+        if job.status != task_pb2.J_PENDING:
+            context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Job already started")
 
+        p_ids = self.participantsManager.reserve_idle(job.tag)
+        if not p_ids:
+            context.abort(grpc.StatusCode.FAILED_PRECONDITION,
+                          f"No idle participants for tag '{job.tag}'")
 
-    def StartJob(self,request,context):
-        job = self.jobsManager.get_job(request.job_id)
-        if(job==None): raise ValueError('Job Not Existing')
-        p_ids = self.participantsManager.get_needed_participnts(job.tag)
-
-        # or I can instantiate the tasks here ??
-        job = self.trainingManager.instantiate_job(request.job_id,p_ids=p_ids)
+        job = self.trainingManager.instantiate_job(job.id, p_ids)
 
         for task in job.tasks:
-            # this will send the task message to the corresponing client
-            self.participantsManager.assign_task(task.p_id,task);
+            try:
+                self.participantsManager.assign_task(task.p_id, task)
+            except ValueError:
+                # participant vanished between reserve and send
+                self.trainingManager.set_task_status(task.id, task.p_id, task_pb2.T_ERRORED)
+                self.participantsManager.release(task.p_id)
 
-
-    
-
-        
-
-
+        return job.to_proto()
 
     def GetJob(self, request, context):
-        return super().GetJob(request, context)
-
-        
-
+        job = self.trainingManager.get_job(request.job_id)
+        if job is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, f"Job not found: {request.job_id}")
+        return job.to_proto()
 
 
 def serve():
     server = grpc.server(
-        futures.ThreadPoolExecutor(max_workers=20)
+        futures.ThreadPoolExecutor(max_workers=20),
+        options=[("grpc.max_send_message_length", MAX_MSG),
+                 ("grpc.max_receive_message_length", MAX_MSG)],
     )
+    task_pb2_grpc.add_TasksServiceServicer_to_server(TasksService(), server)
 
-    task_pb2_grpc.add_TasksServiceServicer_to_server(TasksService(),server )
-
-
-    INSECURE_PORT = 50051
-    server.add_insecure_port(f'[::]:{INSECURE_PORT}')
-
-    print(f'SERVER LISTENING ON PORT {INSECURE_PORT}')
+    server.add_insecure_port(f"[::]:{INSECURE_PORT}")
+    print(f"SERVER LISTENING ON PORT {INSECURE_PORT}")
     server.start()
-
     server.wait_for_termination()
 
 
-
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     serve()
