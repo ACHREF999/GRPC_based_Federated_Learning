@@ -40,9 +40,10 @@ enum TASKS {
 }
 
 enum TaskStatus {
-    T_ACTIVE = 0 ;
-    T_FINISHED = 1 ;
-    T_ERRORED = 2 ; 
+    T_PENDING = 0 ;
+    T_ACTIVE = 1 ;
+    T_FINISHED = 2 ;
+    T_ERRORED = 3 ; 
 }
 
 message JoinRequest {
@@ -119,9 +120,10 @@ message TaskComms {
 
 
 enum JobStatus {
-    J_ACTIVE = 0 ;
-    J_FINISHED = 1 ;
-    J_ERRORED = 2 ; 
+    J_PENDING = 0 ;
+    J_ACTIVE = 1 ;
+    J_FINISHED = 2 ;
+    J_ERRORED = 3 ; 
 }
 
 
