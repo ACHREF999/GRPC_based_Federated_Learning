@@ -58,7 +58,7 @@ message JoinRequest {
 
 
 message JoinResponse {
-    string userId = 1;
+    string user_id = 1;
     bool accepted = 2;
     string message = 3;
 }
