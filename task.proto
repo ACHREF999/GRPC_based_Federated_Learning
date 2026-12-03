@@ -47,8 +47,8 @@ enum TaskStatus {
 }
 
 message JoinRequest {
-    string userId = 1 ;
-    string datasetId = 2 ;
+    string user_id = 1 ;
+    string dataset_id = 2 ;
     GPUs gpu = 3;
     string join_secret = 4;
     STATUS status = 5;
