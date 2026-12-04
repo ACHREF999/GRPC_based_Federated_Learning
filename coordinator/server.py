@@ -404,7 +404,7 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
         )
         self.trainingManager.register(job)
         log.info("job %s created (tag=%s)", job.id, job.tag)
-        return task_pb2.Empty()
+        return job.to_proto()
 
     def StartJob(self, request, context):
         job = self.trainingManager.get_job(request.job_id)

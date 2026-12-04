@@ -234,6 +234,7 @@ class ManagerShell(cmd.Cmd):
                 target_modules=[m.strip() for m in targets.split(",") if m.strip()]))
 
         created = call(self.stub.CreateJob, job)
+        print(f'created : {created}')
         self.jobs.append(created.job_id)
         self.last = created.job_id
         print(f"\ncreated job {created.job_id}")

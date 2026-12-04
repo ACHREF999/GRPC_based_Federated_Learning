@@ -140,7 +140,7 @@ service TasksService {
     rpc JoinNetwork(stream ParticipantMessage)
         returns (stream CoordinatorMessage);
 
-    rpc CreateJob(Job) returns (Empty);
+    rpc CreateJob(Job) returns (Job);
     rpc StartJob(Job) returns (Job);
     rpc GetJob(Job) returns (Job);
 }

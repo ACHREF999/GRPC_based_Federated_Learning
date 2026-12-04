@@ -42,7 +42,7 @@ class TasksServiceStub:
         self.CreateJob = channel.unary_unary(
                 '/task.TasksService/CreateJob',
                 request_serializer=task__pb2.Job.SerializeToString,
-                response_deserializer=task__pb2.Empty.FromString,
+                response_deserializer=task__pb2.Job.FromString,
                 _registered_method=True)
         self.StartJob = channel.unary_unary(
                 '/task.TasksService/StartJob',
@@ -94,7 +94,7 @@ def add_TasksServiceServicer_to_server(servicer, server):
             'CreateJob': grpc.unary_unary_rpc_method_handler(
                     servicer.CreateJob,
                     request_deserializer=task__pb2.Job.FromString,
-                    response_serializer=task__pb2.Empty.SerializeToString,
+                    response_serializer=task__pb2.Job.SerializeToString,
             ),
             'StartJob': grpc.unary_unary_rpc_method_handler(
                     servicer.StartJob,
@@ -160,7 +160,7 @@ class TasksService:
             target,
             '/task.TasksService/CreateJob',
             task__pb2.Job.SerializeToString,
-            task__pb2.Empty.FromString,
+            task__pb2.Job.FromString,
             options,
             channel_credentials,
             insecure,
