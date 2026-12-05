@@ -2,10 +2,10 @@
 """Manager program for the training coordinator: one interactive prompt to
 create jobs, start them and follow their status.
 
-    python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. task.proto   # once
-    python manager.py --addr ec2-xx-xx-xx-xx.compute.amazonaws.com:50051
+Run from the project root (where task_pb2.py lives):
 
-Needs task_pb2.py / task_pb2_grpc.py (generated from task.proto) next to this file.
+    python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. task.proto   # once
+    python -m manager.client --addr ec2-xx-xx-xx-xx.compute.amazonaws.com:50051
 """
 import argparse
 import cmd
@@ -19,7 +19,8 @@ try:
     import task_pb2
     import task_pb2_grpc
 except ImportError:
-    sys.exit("task_pb2 not found. Generate it next to this file with:\n"
+    sys.exit("task_pb2 not found. Run from the project root as `python -m manager.client`,\n"
+             "after generating it with:\n"
              "  python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. task.proto")
 
 DEFAULT_ADDR = os.environ.get("COORDINATOR_ADDR")
@@ -113,6 +114,9 @@ def watch(stub, job_id, interval=3.0):
     try:
         while True:
             job = call(stub.GetJob, task_pb2.Job(job_id=job_id))
+            if job.job_status == task_pb2.J_PENDING:
+                print(f"job {job_id} is not started yet: run `start` first")
+                return
             line = summary_line(job)
             if line != last:                              # only print on change
                 print(f"[{time.strftime('%H:%M:%S')}] {line}")
@@ -130,8 +134,9 @@ def watch(stub, job_id, interval=3.0):
 # prompting
 # --------------------------------------------------------------------------- #
 
-def ask(label, default=None, cast=str, choices=None):
-    """Prompt until we get a valid answer. Blank -> default."""
+def ask(label, default=None, cast=str, choices=None, low=0.0, high=None, allow_low=False):
+    """Prompt until we get a valid answer. Blank -> default.
+    Numbers must be > low (>= low if allow_low) and <= high."""
     while True:
         suffix = f" [{default}]" if default not in (None, "") else ""
         raw = input(f"  {label}{suffix}: ").strip()
@@ -148,9 +153,12 @@ def ask(label, default=None, cast=str, choices=None):
         except ValueError:
             print(f"    invalid {cast.__name__}")
             continue
-        if cast in (int, float) and value <= 0:
-            print("    must be > 0")
-            continue
+        if cast in (int, float):
+            too_low = value < low if allow_low else value <= low
+            if value != value or too_low or (high is not None and value > high):   # value != value: NaN
+                rng = f"{'>=' if allow_low else '>'} {low:g}" + (f" and <= {high:g}" if high is not None else "")
+                print(f"    must be {rng}")
+                continue
         return value
 
 
@@ -209,7 +217,7 @@ class ManagerShell(cmd.Cmd):
         kind = ask("type (lora/full)", "lora", choices=TASK_TYPES)
         epochs = ask("epochs", 6, int)
         batch = ask("batch size", 2, int)
-        lr = ask("learning rate", 1e-4, float)
+        lr = ask("learning rate", 1e-4, float, high=1.0)
         device = ask("device (cuda/cpu, blank = participant decides)", "", choices=["", *DEVICES])
 
         training = task_pb2.TrainingConfig(batch_size=batch, num_epochs=epochs, lr=lr,
@@ -227,14 +235,16 @@ class ManagerShell(cmd.Cmd):
                 r = ask("lora r", r, int)
                 alpha = ask("lora alpha", alpha, float)
                 bias = ask("lora bias", bias, choices=["none", "all", "lora_only"])
-                dropout = ask("lora dropout", dropout, float)
+                dropout = ask("lora dropout", dropout, float, high=1.0, allow_low=True)
                 targets = ask("target modules (comma separated)", targets)
             job.lora_config.CopyFrom(task_pb2.LoRAConfig(
                 lora_r=r, lora_alpha=alpha, lora_bias=bias, lora_dropout=dropout,
                 target_modules=[m.strip() for m in targets.split(",") if m.strip()]))
 
         created = call(self.stub.CreateJob, job)
-        print(f'created : {created}')
+        if not created.job_id:
+            raise CliError("coordinator returned no job id: it is probably running an old "
+                           "task.proto (CreateJob -> Empty). Redeploy it and regenerate its stubs.")
         self.jobs.append(created.job_id)
         self.last = created.job_id
         print(f"\ncreated job {created.job_id}")
@@ -269,7 +279,10 @@ class ManagerShell(cmd.Cmd):
         return True
 
     do_exit = do_quit
-    do_EOF = do_quit
+
+    def do_EOF(self, arg):
+        print()
+        return True
 
 
 def main(argv=None):
@@ -278,7 +291,14 @@ def main(argv=None):
     p.add_argument("--tls", action="store_true", help="use TLS")
     args = p.parse_args(argv)
 
-    addr = args.addr or input("coordinator address (host:port): ").strip()
+    try:
+        addr = args.addr or input("coordinator address (host:port): ").strip()
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return 1
+    if not addr:
+        print("error: no coordinator address given")
+        return 1
     try:
         stub = connect(addr, args.tls)
     except CliError as e:
@@ -293,6 +313,7 @@ def main(argv=None):
             break
         except KeyboardInterrupt:
             print()          # Ctrl-C at the prompt: new prompt, `quit` to leave
+            shell.intro = None   # don't reprint the banner
     return 0
 
 

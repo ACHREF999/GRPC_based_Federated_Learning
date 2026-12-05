@@ -149,12 +149,12 @@ class ParticipantsManager:
 
     def assign_task(self, p_id, task):
         """Push the task to the participant. Participant must already be reserved."""
-        p = self.get_participant(p_id)
-        if p is None:
-            raise ValueError(f"Participant not existing: {p_id}")
-        with self.lock:
+        with self.lock:   # same lock as unregister: either it's still here, or we raise
+            p = self.participants.get(p_id)
+            if p is None:
+                raise ValueError(f"Participant not existing: {p_id}")
             p.current_task_id = task.id
-        self.send_to(p_id, task_pb2.CoordinatorMessage(task=task.to_proto()))
+            p.queue.put(task_pb2.CoordinatorMessage(task=task.to_proto()))
 
     def pulse(self, p_id):
         p = self.get_participant(p_id)
@@ -300,11 +300,11 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
     def _reader(self, participant, request_iterator):
         try:
             for message in request_iterator:
+                self.participantsManager.pulse(participant.id)   # any message proves it's alive
                 kind = message.WhichOneof("payload")
                 if kind == "task_comms":
                     self._handle_task_comms(participant, message.task_comms)
                 elif kind == "heartbeat":
-                    self.participantsManager.pulse(participant.id)
                     participant.queue.put(task_pb2.CoordinatorMessage(
                         heartbeat=task_pb2.Heartbeat(timestamp=int(time.time()), status="OK")))
                 elif kind == "join_request":
@@ -328,7 +328,6 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
             return
 
         req = first.join_request
-        print(req)
         if not hmac.compare_digest(req.join_secret.encode(), JOIN_SECRET.encode()):
             yield task_pb2.CoordinatorMessage(join_response=task_pb2.JoinResponse(
                 user_id=req.user_id, accepted=False, message="Invalid join secret"))
@@ -374,14 +373,16 @@ class TasksService(task_pb2_grpc.TasksServiceServicer):
 
     def _on_disconnect(self, participant):
         log.info("participant %s leaving", participant.id)
-        # If they were mid-task, mark it errored so the job doesn't hang forever
-        if participant.current_task_id:
-            self.trainingManager.set_task_status(
-                participant.current_task_id, participant.id, task_pb2.T_ERRORED)
+        # Unregister first: after this, assign_task can no longer hand it a task
+        # (it raises and StartJob marks the task errored itself).
         try:
             self.participantsManager.unregister(participant.id)
         except ValueError:
             pass
+        # If they were mid-task, mark it errored so the job doesn't hang forever
+        if participant.current_task_id:
+            self.trainingManager.set_task_status(
+                participant.current_task_id, participant.id, task_pb2.T_ERRORED)
 
     def CreateJob(self, request, context):
         if not request.tag:
@@ -445,6 +446,8 @@ def serve():
     )
     task_pb2_grpc.add_TasksServiceServicer_to_server(TasksService(), server)
 
+    if "JOIN_SECRET" not in os.environ:
+        log.warning("JOIN_SECRET not set, using the default one: set it before exposing this server")
     server.add_insecure_port(f"[::]:{INSECURE_PORT}")
     print(f"SERVER LISTENING ON PORT {INSECURE_PORT}")
     server.start()
