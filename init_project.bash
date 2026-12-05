@@ -1,5 +1,5 @@
 #!/bin/bash
-ENV_PATH = "venv"
+ENV_PATH="venv"
 
 
 echo "Creating Virtual Env .. "

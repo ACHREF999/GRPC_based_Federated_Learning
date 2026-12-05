@@ -1,5 +1,4 @@
-grpc
-grpc_tools
-threading
-futures
+grpcio
+grpcio_tools
+
 prompt_toolkit
