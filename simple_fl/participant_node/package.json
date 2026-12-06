@@ -1,0 +1,19 @@
+{
+  "name": "simple-fl-node-participant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Node.js linear regression participant for the SIMPLE federated learning demo",
+  "scripts": {
+    "start": "node participant.js",
+    "test": "node --test",
+    "test:integration": "python test/integration.py"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "csv-parse": "^7.0.3"
+  }
+}
