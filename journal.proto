@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package journal;
+
+// Append-only event log. The coordinator writes every state change here before
+// acting on it, and rebuilds its state from it after a restart. Participants
+// add their own audit events. Nothing is ever updated or deleted.
+service Journal {
+    rpc Append(AppendRequest) returns (AppendReply);
+    rpc Read(ReadRequest) returns (stream Entry);     // in seq order
+}
+
+message AppendRequest {
+    string source = 1;             // "coordinator" or the participant's id
+    string secret = 2;             // JOURNAL_SECRET for the coordinator, JOIN_SECRET for participants
+    string idempotency_key = 3;    // a retried Append with the same source and key is stored once
+    Event event = 4;
+}
+
+message AppendReply {
+    int64 seq = 1;
+    bool duplicate = 2;            // true when the key was already stored; seq is the original
+}
+
+message ReadRequest {
+    string secret = 1;
+    int64 from_seq = 2;            // 0 = from the start
+    string source = 3;             // optional filters; empty = any
+    string job_id = 4;
+    string participant_id = 5;
+}
+
+message Entry {
+    int64 seq = 1;
+    int64 time_ms = 2;             // server time, ms since the Unix epoch
+    string source = 3;
+    Event event = 4;
+}
+
+message Event {
+    string job_id = 1;
+    string participant_id = 2;
+    oneof kind {
+        // written by the coordinator (and Registered also by participants)
+        Registered registered = 10;
+        JobStarted job_started = 11;
+        UpdateAccepted update_accepted = 12;
+        RoundCompleted round_completed = 13;
+        Dropped dropped = 14;
+        JobEnded job_ended = 15;
+        // written by participants only
+        UpdateSent update_sent = 16;
+    }
+}
+
+message Registered {
+    string tag = 1;
+    repeated string feature_names = 2;
+    int32 num_samples = 3;
+}
+
+message JobStarted {
+    string tag = 1;
+    repeated string members = 2;
+    repeated string feature_names = 3;
+    int32 rounds = 4;
+    int32 epochs = 5;
+    double lr = 6;
+}
+
+message UpdateAccepted {
+    int32 round = 1;
+    repeated double weights = 2;
+    double bias = 3;
+    double loss = 4;
+}
+
+message RoundCompleted {
+    int32 round = 1;
+    repeated double weights = 2;   // the new global model
+    double bias = 3;
+    double loss = 4;               // sample-weighted average of the local losses
+}
+
+message Dropped {
+    string reason = 1;
+}
+
+message JobEnded {
+    string state = 1;              // FINISHED or FAILED
+    string message = 2;
+}
+
+message UpdateSent {
+    int32 round = 1;
+    double loss = 2;
+}

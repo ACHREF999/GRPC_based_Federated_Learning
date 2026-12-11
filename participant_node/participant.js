@@ -17,6 +17,8 @@ Usage: npm start -- [options]
   --target COLUMN     Label column (default: charges_k)
   --tag TAG           Dataset tag shared with the manager (default: insurance)
   --poll-ms MS        Poll interval, 1..10000 ms (default: 1000)
+  --journal HOST:PORT Journal address for this participant's audit events
+                      (default: none; e.g. localhost:50053)
   --help              Show this help
 
 Set JOIN_SECRET to the coordinator's secret (default: OKOK).
@@ -32,6 +34,32 @@ function rpc(client, method, request) {
   });
 }
 
+// Audit events go to the journal in the background: a slow or missing journal
+// only produces a warning and never holds up training.
+function openJournal(address, participantId, secret) {
+  const definition = protoLoader.loadSync(path.join(__dirname, '..', 'journal.proto'), {
+    keepCase: true,
+    defaults: true,
+    oneofs: true,
+  });
+  const { Journal } = grpc.loadPackageDefinition(definition).journal;
+  const client = new Journal(address, grpc.credentials.createInsecure());
+  return {
+    append(key, event) {
+      const request = {
+        source: participantId,
+        secret,
+        idempotency_key: key,
+        event: { participant_id: participantId, ...event },
+      };
+      rpc(client, 'Append', request).catch((error) => {
+        console.error(`Journal append failed: ${error.details || error.message}`);
+      });
+    },
+    close: () => client.close(),
+  };
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -41,6 +69,7 @@ async function main() {
       target: { type: 'string', default: 'charges_k' },
       tag: { type: 'string', default: 'insurance' },
       'poll-ms': { type: 'string', default: '1000' },
+      journal: { type: 'string', default: '' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -62,10 +91,13 @@ async function main() {
   });
   const { LinReg } = grpc.loadPackageDefinition(definition).linreg;
   const client = new LinReg(values.server, grpc.credentials.createInsecure());
+  const secret = process.env.JOIN_SECRET ?? 'OKOK';
+  const journal = values.journal.trim() ? openJournal(values.journal.trim(), values.id, secret) : null;
   const cancellation = new AbortController();
   const stop = () => {
     cancellation.abort();
     client.close();
+    journal?.close();
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -79,13 +111,16 @@ async function main() {
         if (!registered) {
           await rpc(client, 'Register', {
             participant_id: values.id,
-            secret: process.env.JOIN_SECRET ?? 'OKOK',
+            secret,
             tag: values.tag,
             feature_names: dataset.features,
             num_samples: dataset.x.length,
           });
           registered = true;
           console.log(`Registered ${values.id} with ${values.server} (tag=${values.tag})`);
+          journal?.append(`registered:${process.pid}:${Date.now()}`, {
+            registered: { tag: values.tag, feature_names: dataset.features, num_samples: dataset.x.length },
+          });
         }
         const request = { participant_id: values.id };
         const work = await rpc(client, 'GetWork', request);
@@ -106,6 +141,9 @@ async function main() {
             ...result,
           });
           console.log(`job=${work.job_id} round=${work.round} loss=${result.loss.toFixed(6)}`);
+          journal?.append(`update_sent:${work.job_id}:${work.round}`, {
+            job_id: work.job_id, update_sent: { round: work.round, loss: result.loss },
+          });
         }
       } catch (error) {
         if (cancellation.signal.aborted) break;
@@ -124,6 +162,7 @@ async function main() {
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
     client.close();
+    journal?.close();
   }
 }
 

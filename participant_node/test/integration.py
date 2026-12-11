@@ -46,7 +46,7 @@ def main():
         scratch = Path(temporary)
         result = protoc.main([
             "grpc_tools.protoc", f"-I{ROOT}", f"--python_out={scratch}",
-            f"--grpc_python_out={scratch}", str(ROOT / "linreg.proto"),
+            f"--grpc_python_out={scratch}", str(ROOT / "linreg.proto"), str(ROOT / "journal.proto"),
         ])
         if result != 0:
             raise RuntimeError("Could not generate temporary Python stubs")

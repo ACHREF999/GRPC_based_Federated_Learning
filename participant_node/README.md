@@ -8,13 +8,13 @@ Training data stays local.
 
 ## Setup
 
-Use Node.js 22 or newer. From `simple_fl/participant_node`:
+Use Node.js 22 or newer. From `participant_node`:
 
 ```sh
 npm ci
 ```
 
-Prepare the numeric datasets from `simple_fl` using the existing script:
+Prepare the numeric datasets from the repository root using the existing script:
 
 ```sh
 python -m pip install pandas
@@ -27,7 +27,7 @@ north dataset, with the same tag, target and feature column order.
 
 ## Run
 
-Start the existing coordinator, then from `simple_fl/participant_node` run:
+Start the existing coordinator, then from `participant_node` run:
 
 ```sh
 npm start -- --id participant2 --server localhost:50052 --tag insurance
@@ -56,6 +56,9 @@ Each participant needs a unique `--id`. Participants in one job must register
 the same `--tag` and exactly the same ordered feature names. Ask the manager to
 start a job with that tag after participants have registered. A starting setting
 for the prepared insurance data is `rounds=20`, `epochs=5`, `lr=0.01`.
+
+Add `--journal HOST:PORT` to also send this participant's audit events
+(registrations and submitted rounds) to the journal service; see `../JOURNAL.md`.
 
 The participant logs each submitted round and stays available for later jobs.
 It retries temporary connection failures and re-registers after a coordinator
@@ -86,7 +89,7 @@ temporary directory.
 The checked-in Python stubs require the gRPC/protobuf versions named in their
 headers. If the coordinator cannot import them with your installed runtime,
 regenerate them locally with a matching `grpcio-tools` installation, from
-`simple_fl`:
+the repository root:
 
 ```sh
 python -m grpc_tools.protoc -I . --python_out=. --grpc_python_out=. linreg.proto

@@ -28,7 +28,7 @@ repository root. If they don't match your installed gRPC version, regenerate the
 from the root:
 
 ```sh
-python -m grpc_tools.protoc -I . --python_out=. --grpc_python_out=. linreg.proto
+python -m grpc_tools.protoc -I . --python_out=. --grpc_python_out=. linreg.proto journal.proto
 ```
 
 ## Run
@@ -40,7 +40,10 @@ python participant_python/participant.py --id participant1 --server localhost:50
 ```
 
 Options: `--data PATH` (prepared numeric CSV), `--target COLUMN` (default
-`charges_k`), `--tag TAG`, `--poll-ms MS` (1..10000, default 1000). All columns
+`charges_k`), `--tag TAG`, `--poll-ms MS` (1..10000, default 1000), and
+`--journal HOST:PORT` to also record this participant's own audit events
+(`registered`, `update_sent`) in the journal (see `JOURNAL.md`). A slow or
+missing journal only prints a warning and never holds up training. All columns
 except the target become features in CSV header order. Set `JOIN_SECRET` if the
 coordinator doesn't use the default `OKOK`.
 
@@ -50,7 +53,7 @@ Example two-hospital run, in separate terminals:
 python coordinator.py
 python participant_python/participant.py --id north                       # north CSV by default
 cd participant_node && npm start -- --id south                            # south CSV by default
-python manager.py --tag insurance --rounds 20 --epochs 5 --lr 0.01
+python manager.py start --tag insurance --rounds 20 --epochs 5 --lr 0.01
 ```
 
 Each participant needs a unique `--id`. Participants in one job must use the
